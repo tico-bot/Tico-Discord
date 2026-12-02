@@ -4,6 +4,7 @@ require('dotenv').config();
 
 const fs = require('node:fs');
 const path = require('node:path');
+const http = require('node:http');
 const {
   Client,
   Collection,
@@ -26,6 +27,43 @@ const client = new Client({
     GatewayIntentBits.MessageContent,
   ],
   partials: [Partials.Channel, Partials.Message],
+});
+
+// O Render Web Service exige uma porta HTTP, mesmo quando o processo principal
+// trabalha através do Gateway WebSocket do Discord.
+const healthServer = http.createServer((request, response) => {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    response.writeHead(405, { Allow: 'GET, HEAD' });
+    response.end();
+    return;
+  }
+
+  if (request.url === '/healthz') {
+    const databaseConnected = store.databaseInfo().connected;
+    const discordReady = client.isReady();
+    const healthy = databaseConnected && discordReady;
+    response.writeHead(healthy ? 200 : 503, { 'Content-Type': 'application/json; charset=utf-8' });
+    response.end(JSON.stringify({
+      status: healthy ? 'ok' : 'starting',
+      discord: discordReady ? 'connected' : 'disconnected',
+      mongodb: databaseConnected ? 'connected' : 'disconnected',
+    }));
+    return;
+  }
+
+  response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+  response.end('Tico-Discord is running.');
+});
+
+const port = Number.parseInt(process.env.PORT || '10000', 10);
+healthServer.on('error', error => {
+  console.error('[HTTP] Não foi possível abrir a porta do Render:', error.message);
+  process.exitCode = 1;
+  client.destroy();
+  void store.close().finally(() => process.exit(1));
+});
+healthServer.listen(port, '0.0.0.0', () => {
+  console.log(`[HTTP] Endpoint de saúde disponível na porta ${port}.`);
 });
 
 client.commands = new Collection();
@@ -87,6 +125,7 @@ async function shutdown(signal, exitCode = 0) {
   console.log(`👋 A encerrar o Tico após ${signal}...`);
   client.destroy();
   try {
+    await new Promise(resolve => healthServer.close(resolve));
     await store.close();
   } catch (error) {
     console.error('[Shutdown] Não foi possível fechar o MongoDB correctamente:', error.message);
@@ -111,6 +150,7 @@ async function start() {
   } catch (error) {
     console.error('❌ O Tico não foi iniciado:', error.message);
     client.destroy();
+    await new Promise(resolve => healthServer.close(resolve)).catch(() => {});
     await store.close().catch(() => {});
     process.exitCode = 1;
   }
