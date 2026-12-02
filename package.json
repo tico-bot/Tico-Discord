@@ -1,0 +1,22 @@
+{
+  "name": "tico-discord",
+  "version": "1.0.0",
+  "description": "Tico Bot para Discord — administração e moderação de servidores.",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js",
+    "deploy": "node deploy-commands.js",
+    "docs:commands": "node src/scripts/generate-command-docs.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "dependencies": {
+    "discord.js": "^14.25.1",
+    "dotenv": "^17.3.1",
+    "mongodb": "^7.9.1"
+  }
+}
