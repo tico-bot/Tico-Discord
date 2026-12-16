@@ -45,6 +45,15 @@ Exibe informações de um membro.
 
 ## Administração e moderação
 
+### /aceitar
+
+Aceita um pedido para entrar neste servidor.
+
+- Ficheiro: src\commands\moderation\aceitar.js
+- Permissões padrão: KickMembers
+- Opções:
+  - id — ID do pedido de entrada no Discord. (obrigatório)
+
 ### /antiflood
 
 Configura a protecção contra excesso de mensagens.
@@ -153,6 +162,15 @@ Altera ou remove o apelido de um membro.
   - membro — Membro afectado. (obrigatório)
   - apelido — Deixa vazio para remover o apelido.
 
+### /pedidos
+
+Lista os pedidos pendentes para entrar neste servidor.
+
+- Ficheiro: src\commands\moderation\pedidos.js
+- Permissões padrão: KickMembers
+- Opções:
+  - depois — ID do último pedido da página anterior (opcional).
+
 ### /purge
 
 Apaga entre 2 e 100 mensagens recentes.
@@ -172,6 +190,16 @@ Apaga mensagens recentes de um membro neste canal.
   - membro — Autor das mensagens. (obrigatório)
   - quantidade — Mensagens a analisar (1–100). (obrigatório)
   - canal — Canal a analisar.
+
+### /recusar
+
+Recusa um pedido para entrar neste servidor.
+
+- Ficheiro: src\commands\moderation\recusar.js
+- Permissões padrão: KickMembers
+- Opções:
+  - id — ID do pedido de entrada no Discord. (obrigatório)
+  - motivo — Motivo da recusa (máximo de 160 caracteres).
 
 ### /reportar
 
