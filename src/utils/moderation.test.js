@@ -93,3 +93,17 @@ test('respostas privadas silenciam menções de texto fornecido por utilizadores
   await replyEphemeral({ reply: async value => { payload = value; } }, 'Texto @everyone');
   assert.deepEqual(payload.allowedMentions, { parse: [] });
 });
+
+
+test('respostas adiadas são concluídas editando a resposta original', async () => {
+  let editedPayload;
+  const interaction = {
+    deferred: true,
+    editReply: async payload => { editedPayload = payload; },
+    followUp: async () => assert.fail('Não deveria enviar uma segunda mensagem.'),
+  };
+
+  await replyEphemeral(interaction, 'Operação concluída.');
+  assert.equal(editedPayload.content, 'Operação concluída.');
+  assert.deepEqual(editedPayload.allowedMentions, { parse: [] });
+});

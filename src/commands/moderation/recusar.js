@@ -1,6 +1,6 @@
 'use strict';
 
-const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const { canModerate, logModeration, replyEphemeral } = require('../../utils/moderation');
 const {
   validateJoinRequestId,
@@ -30,12 +30,14 @@ module.exports = {
 
     const requestId = validateJoinRequestId(interaction.options.getString('id'));
     const reason = interaction.options.getString('motivo')?.trim() || null;
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
     let request;
     try {
       request = await reviewJoinRequest(interaction.guild, requestId, 'REJECTED', reason);
     } catch (error) {
       if (error instanceof TypeError) throw error;
-      return replyEphemeral(interaction, `❌ ${getJoinRequestErrorMessage(error)}`);
+      return replyEphemeral(interaction, '❌ ' + getJoinRequestErrorMessage(error));
     }
 
     if (request?.application_status && request.application_status !== 'REJECTED') {
@@ -44,7 +46,7 @@ module.exports = {
 
     await logModeration(interaction.guild, {
       title: '⛔ Pedido de entrada recusado',
-      description: `O pedido de entrada (ID ${requestId}) foi recusado por <@${interaction.user.id}>.`,
+      description: 'O pedido de entrada (ID ' + requestId + ') foi recusado por <@' + interaction.user.id + '>.',
       targetId: request?.user_id || null,
       moderatorId: interaction.user.id,
       reason: reason || 'Pedido de entrada recusado sem motivo indicado',

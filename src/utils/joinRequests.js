@@ -23,7 +23,7 @@ async function listPendingJoinRequests(guild, { after, limit = 100 } = {}) {
   if (after) query.set('after', validateJoinRequestId(after));
 
   const response = await guild.client.rest.get(
-    `/guilds/${guild.id}/requests`,
+    '/guilds/' + guild.id + '/requests',
     { query },
   );
 
@@ -65,8 +65,22 @@ async function reviewJoinRequest(guild, requestId, action, rejectionReason) {
   }
 
   return guild.client.rest.patch(
-    `/guilds/${guild.id}/requests/${id}`,
+    '/guilds/' + guild.id + '/requests/' + id,
     { body },
+  );
+}
+
+async function bulkReviewJoinRequests(guild, action) {
+  if (!guild?.id || typeof guild.client?.rest?.patch !== 'function') {
+    throw new TypeError('Não foi possível aceder à API do Discord.');
+  }
+  if (!['APPROVED', 'REJECTED'].includes(action)) {
+    throw new TypeError('A acção em massa é inválida.');
+  }
+
+  return guild.client.rest.patch(
+    '/guilds/' + guild.id + '/requests',
+    { body: { action } },
   );
 }
 
@@ -87,5 +101,6 @@ module.exports = {
   validateJoinRequestId,
   listPendingJoinRequests,
   reviewJoinRequest,
+  bulkReviewJoinRequests,
   getJoinRequestErrorMessage,
 };

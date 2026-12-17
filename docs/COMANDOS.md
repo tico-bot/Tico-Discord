@@ -54,6 +54,13 @@ Aceita um pedido para entrar neste servidor.
 - Opções:
   - id — ID do pedido de entrada no Discord. (obrigatório)
 
+### /aceitartodos
+
+Aceita todos os pedidos de entrada pendentes.
+
+- Ficheiro: src\commands\moderation\aceitartodos.js
+- Permissões padrão: KickMembers
+
 ### /antiflood
 
 Configura a protecção contra excesso de mensagens.
@@ -200,6 +207,13 @@ Recusa um pedido para entrar neste servidor.
 - Opções:
   - id — ID do pedido de entrada no Discord. (obrigatório)
   - motivo — Motivo da recusa (máximo de 160 caracteres).
+
+### /recusartodos
+
+Recusa todos os pedidos de entrada pendentes.
+
+- Ficheiro: src\commands\moderation\recusartodos.js
+- Permissões padrão: KickMembers
 
 ### /reportar
 

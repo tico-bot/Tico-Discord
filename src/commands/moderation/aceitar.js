@@ -1,6 +1,6 @@
 'use strict';
 
-const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const { canModerate, logModeration, replyEphemeral } = require('../../utils/moderation');
 const {
   validateJoinRequestId,
@@ -25,12 +25,14 @@ module.exports = {
     }
 
     const requestId = validateJoinRequestId(interaction.options.getString('id'));
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
     let request;
     try {
       request = await reviewJoinRequest(interaction.guild, requestId, 'APPROVED');
     } catch (error) {
       if (error instanceof TypeError) throw error;
-      return replyEphemeral(interaction, `❌ ${getJoinRequestErrorMessage(error)}`);
+      return replyEphemeral(interaction, '❌ ' + getJoinRequestErrorMessage(error));
     }
 
     if (request?.application_status && request.application_status !== 'APPROVED') {
@@ -39,7 +41,7 @@ module.exports = {
 
     await logModeration(interaction.guild, {
       title: '✅ Pedido de entrada aceite',
-      description: `O pedido de entrada (ID ${requestId}) foi aceite por <@${interaction.user.id}>.`,
+      description: 'O pedido de entrada (ID ' + requestId + ') foi aceite por <@' + interaction.user.id + '>.',
       targetId: request?.user_id || null,
       moderatorId: interaction.user.id,
       reason: 'Pedido de entrada aprovado',

@@ -4,6 +4,7 @@ const {
   EmbedBuilder,
   PermissionFlagsBits,
   ChannelType,
+  MessageFlags,
 } = require('discord.js');
 const store = require('../services/store');
 
@@ -18,7 +19,7 @@ function canModerate(interaction, permission) {
 function buildAuditReason(reason, moderator) {
   const actor = moderator?.tag || String(moderator || 'Moderador desconhecido');
   const detail = String(reason || 'Sem motivo informado.').replace(/[\r\n]+/g, ' ').slice(0, 420);
-  return `${detail} | Moderador: ${actor}`.slice(0, 512);
+  return (detail + ' | Moderador: ' + actor).slice(0, 512);
 }
 
 async function fetchTargetMember(interaction, user, { allowSelf = false, allowBots = true } = {}) {
@@ -95,8 +96,8 @@ async function logModeration(guild, record, { requireDelivery = false } = {}) {
     description: record.description || 'Uma acção de moderação foi registada.',
     color: record.color || 0x5865F2,
     fields: [
-      ...(record.targetId ? [{ name: 'Membro', value: `<@${record.targetId}> (${record.targetId})`, inline: true }] : []),
-      ...(record.moderatorId ? [{ name: record.actorLabel || 'Moderador', value: `<@${record.moderatorId}>`, inline: true }] : []),
+      ...(record.targetId ? [{ name: 'Membro', value: '<@' + record.targetId + '> (' + record.targetId + ')', inline: true }] : []),
+      ...(record.moderatorId ? [{ name: record.actorLabel || 'Moderador', value: '<@' + record.moderatorId + '>', inline: true }] : []),
       ...(record.reason ? [{ name: 'Motivo', value: String(record.reason).slice(0, 1024) }] : []),
     ],
   });
@@ -111,11 +112,14 @@ async function logModeration(guild, record, { requireDelivery = false } = {}) {
 async function replyEphemeral(interaction, content) {
   const payload = {
     content,
-    ephemeral: true,
     allowedMentions: { parse: [] },
   };
-  if (interaction.deferred || interaction.replied) return interaction.followUp(payload);
-  return interaction.reply(payload);
+
+  if (interaction.deferred) return interaction.editReply(payload);
+  if (interaction.replied) {
+    return interaction.followUp({ ...payload, flags: MessageFlags.Ephemeral });
+  }
+  return interaction.reply({ ...payload, flags: MessageFlags.Ephemeral });
 }
 
 function isTextChannel(channel) {

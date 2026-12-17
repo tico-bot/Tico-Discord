@@ -6,6 +6,7 @@ const {
   validateJoinRequestId,
   listPendingJoinRequests,
   reviewJoinRequest,
+  bulkReviewJoinRequests,
   getJoinRequestErrorMessage,
 } = require('./joinRequests');
 const { buildPages } = require('../commands/moderation/pedidos');
@@ -99,7 +100,7 @@ test('formata os IDs dos pedidos e os nomes dos candidatos', () => {
 test('divide listas longas em mensagens dentro do limite', () => {
   const requests = Array.from({ length: 100 }, (_, index) => ({
     id: String(10000000000000000n + BigInt(index)),
-    user: { username: `candidato-${index}-${'x'.repeat(40)}` },
+    user: { username: 'candidato-' + index + '-' + 'x'.repeat(40) },
   }));
   const pages = buildPages(requests, 100);
 
@@ -161,4 +162,49 @@ test('não permite motivos de recusa superiores a 160 caracteres', async () => {
 test('explica erros de permissão e pedidos inexistentes', () => {
   assert.match(getJoinRequestErrorMessage({ status: 403 }), /KICK_MEMBERS/);
   assert.match(getJoinRequestErrorMessage({ status: 404 }), /ID/);
+});
+
+test('envia a aprovação em massa ao endpoint de pedidos do servidor', async () => {
+  let captured;
+  const guild = {
+    id: '987654321098765432',
+    client: {
+      rest: {
+        async patch(route, options) {
+          captured = { route, options };
+          return null;
+        },
+      },
+    },
+  };
+
+  await bulkReviewJoinRequests(guild, 'APPROVED');
+  assert.equal(captured.route, '/guilds/987654321098765432/requests');
+  assert.deepEqual(captured.options.body, { action: 'APPROVED' });
+});
+
+test('envia a recusa em massa ao endpoint de pedidos do servidor', async () => {
+  let captured;
+  const guild = {
+    id: '987654321098765432',
+    client: {
+      rest: {
+        async patch(route, options) {
+          captured = { route, options };
+          return null;
+        },
+      },
+    },
+  };
+
+  await bulkReviewJoinRequests(guild, 'REJECTED');
+  assert.deepEqual(captured.options.body, { action: 'REJECTED' });
+});
+
+test('não permite acções em massa inválidas', async () => {
+  const guild = { id: '987654321098765432', client: { rest: { patch: async () => null } } };
+  await assert.rejects(
+    bulkReviewJoinRequests(guild, 'DELETE'),
+    /massa/,
+  );
 });
