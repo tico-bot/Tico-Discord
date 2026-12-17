@@ -13,15 +13,16 @@ const {
   replyEphemeral,
 } = require('./moderation');
 const {
-  listPendingJoinRequests,
-  bulkReviewJoinRequests,
+  listAllPendingJoinRequests,
+  reviewPendingJoinRequests,
   getJoinRequestErrorMessage,
 } = require('./joinRequests');
 
 async function executeBulkJoinRequestAction(interaction, action) {
   const approving = action === 'APPROVED';
-  const validAction = approving || action === 'REJECTED';
-  if (!validAction) throw new TypeError('A acção em massa é inválida.');
+  if (!approving && action !== 'REJECTED') {
+    throw new TypeError('A acção em massa é inválida.');
+  }
 
   if (!canModerate(interaction, PermissionFlagsBits.KickMembers)) {
     return replyEphemeral(interaction, 'Não tens permissão para moderar pedidos de entrada.');
@@ -29,21 +30,33 @@ async function executeBulkJoinRequestAction(interaction, action) {
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
+  const botMember = interaction.guild.members.me
+    || await interaction.guild.members.fetchMe().catch(() => null);
+  if (!botMember?.permissions?.has(PermissionFlagsBits.KickMembers)) {
+    return replyEphemeral(
+      interaction,
+      '❌ O próprio Tico não tem a permissão **Expulsar membros (KICK_MEMBERS)**. Atribui-a ao cargo do bot nas definições do servidor e tenta novamente.',
+    );
+  }
+
   let pending;
   try {
-    pending = await listPendingJoinRequests(interaction.guild, { limit: 100 });
+    pending = await listAllPendingJoinRequests(interaction.guild);
   } catch (error) {
-    console.error('[JoinRequests] Não foi possível consultar pedidos pendentes:', error);
+    console.error('[JoinRequests] Não foi possível consultar pedidos pendentes:', {
+      message: error?.message,
+      status: error?.status,
+      code: error?.code,
+      rawError: error?.rawError,
+    });
     return replyEphemeral(interaction, '❌ ' + getJoinRequestErrorMessage(error));
   }
 
-  if (pending.total === 0 || pending.requests.length === 0) {
+  if (pending.requests.length === 0) {
     return replyEphemeral(interaction, 'Não existem pedidos de entrada pendentes neste servidor.');
   }
 
-  const countLabel = pending.requests.length === 100 && pending.total === 100
-    ? '100 ou mais'
-    : String(pending.total);
+  const countLabel = String(pending.requests.length) + (pending.truncated ? ' ou mais' : '');
   const actionLabel = approving ? 'aceites' : 'recusados';
   const confirmId = 'join-request-bulk:' + interaction.id + ':confirm';
   const cancelId = 'join-request-bulk:' + interaction.id + ':cancel';
@@ -61,7 +74,7 @@ async function executeBulkJoinRequestAction(interaction, action) {
 
   await interaction.editReply({
     content: '⚠️ **Confirmação necessária**\n\nForam encontrados **' + countLabel +
-      '** pedidos pendentes. Ao confirmar, todos os pedidos que ainda estiverem pendentes no momento da execução serão ' +
+      '** pedidos pendentes. O Tico vai analisar cada pedido individualmente e tentar ' +
       actionLabel + '. Esta acção não pode ser desfeita.\n\nQueres continuar?',
     components: [row],
     allowedMentions: { parse: [] },
@@ -90,37 +103,72 @@ async function executeBulkJoinRequestAction(interaction, action) {
   }
 
   await confirmation.update({
-    content: '⏳ A enviar a operação em massa ao Discord...',
+    content: '⏳ A processar os pedidos individualmente através da API do Discord...',
     components: [],
   });
 
+  let result;
   try {
-    await bulkReviewJoinRequests(interaction.guild, action);
-
-    await logModeration(interaction.guild, {
-      title: approving ? '✅ Aprovação em massa de pedidos' : '⛔ Recusa em massa de pedidos',
-      description: 'O moderador <@' + interaction.user.id + '> executou uma operação em massa. ' +
-        'Pedidos pendentes detectados antes da confirmação: ' + countLabel + '.',
-      moderatorId: interaction.user.id,
-      reason: approving
-        ? 'Aprovação em massa de pedidos de entrada'
-        : 'Recusa em massa de pedidos de entrada',
-      color: approving ? 0x57F287 : 0xED4245,
-    });
-
-    return interaction.editReply({
-      content: approving
-        ? '✅ O Discord recebeu a operação para aceitar todos os pedidos pendentes.'
-        : '⛔ O Discord recebeu a operação para recusar todos os pedidos pendentes.',
-      components: [],
-    });
+    result = await reviewPendingJoinRequests(
+      interaction.guild,
+      pending.requests,
+      action,
+    );
   } catch (error) {
-    console.error('[JoinRequests] Falha na operação em massa:', error);
+    console.error('[JoinRequests] Falha na operação individual:', {
+      message: error?.message,
+      status: error?.status,
+      code: error?.code,
+      rawError: error?.rawError,
+    });
     return interaction.editReply({
       content: '❌ ' + getJoinRequestErrorMessage(error),
       components: [],
     });
   }
+
+  const statusText = approving ? 'aceites' : 'recusados';
+  const lines = [
+    (result.succeeded > 0 ? '✅ ' : 'ℹ️ ') + '**' + result.succeeded + '** pedidos ' + statusText + '.',
+  ];
+
+  if (result.failed.length) {
+    lines.push('⚠️ **' + result.failed.length + '** pedidos não puderam ser processados.');
+    const firstFailure = result.failed[0];
+    lines.push('Primeiro erro: ' + getJoinRequestErrorMessage({
+      status: firstFailure.status,
+      code: firstFailure.code,
+    }));
+  }
+  if (result.notAttempted > 0) {
+    lines.push('⏭️ **' + result.notAttempted + '** pedidos não foram tentados porque o Discord recusou uma das operações por permissões.');
+  }
+  if (pending.truncated) {
+    lines.push('⚠️ A consulta atingiu o limite de páginas configurado; poderá haver mais pedidos pendentes.');
+  }
+
+  const summary = lines.join('\n');
+  await interaction.editReply({
+    content: summary,
+    components: [],
+    allowedMentions: { parse: [] },
+  });
+
+  await logModeration(interaction.guild, {
+    title: approving ? '✅ Aprovação de pedidos' : '⛔ Recusa de pedidos',
+    description: 'O moderador <@' + interaction.user.id + '> executou uma operação individual em ' +
+      pending.requests.length + ' pedido(s). Sucesso: ' + result.succeeded +
+      '; falhas: ' + result.failed.length + '; não tentados: ' + result.notAttempted + '.',
+    moderatorId: interaction.user.id,
+    reason: approving
+      ? 'Aprovação individual em lote de pedidos de entrada'
+      : 'Recusa individual em lote de pedidos de entrada',
+    color: approving ? 0x57F287 : 0xED4245,
+  }).catch(error => {
+    console.error('[JoinRequests] Não foi possível guardar o registo da operação em lote:', error);
+  });
+
+  return summary;
 }
 
 module.exports = { executeBulkJoinRequestAction };

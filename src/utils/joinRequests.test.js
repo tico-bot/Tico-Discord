@@ -5,8 +5,9 @@ const assert = require('node:assert/strict');
 const {
   validateJoinRequestId,
   listPendingJoinRequests,
+  listAllPendingJoinRequests,
   reviewJoinRequest,
-  bulkReviewJoinRequests,
+  reviewPendingJoinRequests,
   getJoinRequestErrorMessage,
 } = require('./joinRequests');
 const { buildPages } = require('../commands/moderation/pedidos');
@@ -110,7 +111,7 @@ test('divide listas longas em mensagens dentro do limite', () => {
   assert.ok(pages.some(page => page.includes(requests.at(-1).id)));
 });
 
-test('envia a acção de aprovação ao endpoint correcto', async () => {
+test('envia a acção de aprovação ao endpoint individual correcto', async () => {
   let captured;
   const guild = {
     id: '987654321098765432',
@@ -160,51 +161,100 @@ test('não permite motivos de recusa superiores a 160 caracteres', async () => {
 });
 
 test('explica erros de permissão e pedidos inexistentes', () => {
-  assert.match(getJoinRequestErrorMessage({ status: 403 }), /KICK_MEMBERS/);
+  assert.match(getJoinRequestErrorMessage({ status: 403, code: 50013 }), /KICK_MEMBERS/);
   assert.match(getJoinRequestErrorMessage({ status: 404 }), /ID/);
 });
 
-test('envia a aprovação em massa ao endpoint de pedidos do servidor', async () => {
-  let captured;
+test('percorre todas as páginas de pedidos pendentes', async () => {
+  const calls = [];
   const guild = {
     id: '987654321098765432',
     client: {
       rest: {
-        async patch(route, options) {
-          captured = { route, options };
-          return null;
+        async get(route, options) {
+          calls.push({ route, query: options.query });
+          if (!options.query.has('after')) {
+            return {
+              total: 3,
+              guild_join_requests: [
+                { id: '11111111111111111' },
+                { id: '22222222222222222' },
+              ],
+            };
+          }
+          return {
+            total: 1,
+            guild_join_requests: [
+              { id: '33333333333333333' },
+            ],
+          };
         },
       },
     },
   };
 
-  await bulkReviewJoinRequests(guild, 'APPROVED');
-  assert.equal(captured.route, '/guilds/987654321098765432/requests');
-  assert.deepEqual(captured.options.body, { action: 'APPROVED' });
+  const result = await listAllPendingJoinRequests(guild, { pageSize: 2 });
+  assert.equal(result.total, 3);
+  assert.equal(result.requests.length, 3);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].query.get('after'), '22222222222222222');
 });
 
-test('envia a recusa em massa ao endpoint de pedidos do servidor', async () => {
-  let captured;
+test('processa cada pedido através do endpoint individual compatível com bots', async () => {
+  const routes = [];
   const guild = {
     id: '987654321098765432',
     client: {
       rest: {
         async patch(route, options) {
-          captured = { route, options };
+          routes.push({ route, options });
           return null;
         },
       },
     },
   };
+  const requests = [
+    { id: '11111111111111111' },
+    { id: '22222222222222222' },
+    { id: '33333333333333333' },
+  ];
 
-  await bulkReviewJoinRequests(guild, 'REJECTED');
-  assert.deepEqual(captured.options.body, { action: 'REJECTED' });
+  const result = await reviewPendingJoinRequests(guild, requests, 'APPROVED');
+  assert.equal(result.succeeded, 3);
+  assert.equal(result.failed.length, 0);
+  assert.equal(routes.length, 3);
+  assert.deepEqual(routes.map(item => item.route), requests.map(request =>
+    '/guilds/987654321098765432/requests/' + request.id
+  ));
+  assert.ok(routes.every(item => item.options.body.action === 'APPROVED'));
 });
 
-test('não permite acções em massa inválidas', async () => {
-  const guild = { id: '987654321098765432', client: { rest: { patch: async () => null } } };
-  await assert.rejects(
-    bulkReviewJoinRequests(guild, 'DELETE'),
-    /massa/,
-  );
+test('interrompe novas tentativas quando o Discord devolve falta de permissões', async () => {
+  let calls = 0;
+  const guild = {
+    id: '987654321098765432',
+    client: {
+      rest: {
+        async patch() {
+          calls += 1;
+          const error = new Error('Missing Permissions');
+          error.status = 403;
+          error.code = 50013;
+          throw error;
+        },
+      },
+    },
+  };
+  const requests = [
+    { id: '11111111111111111' },
+    { id: '22222222222222222' },
+    { id: '33333333333333333' },
+  ];
+
+  const result = await reviewPendingJoinRequests(guild, requests, 'REJECTED');
+  assert.equal(calls, 1);
+  assert.equal(result.succeeded, 0);
+  assert.equal(result.failed.length, 1);
+  assert.equal(result.notAttempted, 2);
+  assert.equal(result.stoppedForPermission, true);
 });
